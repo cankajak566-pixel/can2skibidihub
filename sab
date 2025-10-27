@@ -1,0 +1,748 @@
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local SoundService = game:GetService("SoundService") -- Aggiunto per Fly to Base
+
+--[[
+    FUNZIONI DI SUPPORTO (tra cui quella per Fly to Base)
+--]]
+
+local function playSoundOptimized(soundId, volume)
+    pcall(function()
+        local s = Instance.new('Sound')
+        s.SoundId = soundId
+        s.Volume = volume or 1
+        s.Parent = SoundService
+        s:Play()
+        s.Ended:Connect(function() s:Destroy() end)
+    end)
+end
+
+local function applyFFlags()
+    pcall(function()
+        setfflag("WorldStepMax", "-999999999999")
+    end)
+end
+
+local function applyPostFFlag()
+    task.wait(3.5)
+    pcall(function()
+        setfflag("WorldStepMax", "0")
+    end)
+end
+
+local function triggerDesync()
+    applyFFlags()
+    local Backpack = Player:WaitForChild("Backpack")
+    local Character = Player.Character or Player.CharacterAdded:Wait()
+    local Humanoid = Character:WaitForChild("Humanoid")
+    local Cloner = Backpack:FindFirstChild("Quantum Cloner") or Character:FindFirstChild("Quantum Cloner")
+    if not Cloner then return end
+    if Character:FindFirstChild(Cloner.Name) ~= Cloner then
+        Humanoid:EquipTool(Cloner)
+    end
+    local Packages = ReplicatedStorage:WaitForChild("Packages", 5)
+    local Net = Packages and Packages:FindFirstChild("Net")
+    if not Net then return end
+    local UseItem = Net:FindFirstChild("RE/UseItem")
+    local OnTeleport = Net:FindFirstChild("RE/QuantumCloner/OnTeleport")
+    if UseItem and OnTeleport then
+        UseItem:FireServer()
+        OnTeleport:FireServer()
+    end
+    local RENotificationServiceNotify = ReplicatedStorage.Packages.Net["RE/NotificationService/Notify"]
+    for _ = 1, 3 do
+        firesignal(RENotificationServiceNotify.OnClientEvent,
+            "<font color=\"#FF4500\">warhub On Top!!!</font>",
+            5,
+            "Sounds.Sfx.Success"
+        )
+    end
+    task.spawn(applyPostFFlag)
+end
+
+local function copyToClipboard(text)
+    if setclipboard then
+        setclipboard(text)
+    elseif toclipboard then
+        toclipboard(text)
+    elseif syn and syn.write_clipboard then
+        syn.write_clipboard(text)
+    end
+end
+
+--[[
+    LOGICA PER "GO TO BEST"
+--]]
+local Net = nil
+local TeleportEvent = nil
+
+pcall(function()
+    Net = require(ReplicatedStorage.Packages.Net)
+    TeleportEvent = Net:RemoteEvent("QuantumCloner/OnTeleport")
+end)
+
+local TeleportPositions = {
+    Vector3.new(-343.2, 22.0, -101.0),
+    Vector3.new(-342.6, 22.0, 4.2),
+    Vector3.new(-342.2, 21.9, 111.6),
+    Vector3.new(-341.7, 22.0, 221.1),
+    Vector3.new(-476.4, 22.0, 224.7),
+    Vector3.new(-476.6, 22.0, 116.1),
+    Vector3.new(-476.4, 22.0, 6.3),
+    Vector3.new(-477.0, 22.0, -99.4)
+}
+
+local function ParseGeneration(Text)
+    local Num, Suffix = Text:match("([%d%.]+)(%a?)/s")
+    if not Num then return 0 end
+    Num = tonumber(Num)
+    if Suffix == "K" then Num = Num * 1e3
+    elseif Suffix == "M" then Num = Num * 1e6
+    elseif Suffix == "B" then Num = Num * 1e9 end
+    return Num
+end
+
+local function FindParentPart(Obj)
+    local Parent = Obj.Parent
+    while Parent do
+        if Parent:IsA("BasePart") then return Parent end
+        Parent = Parent.Parent
+    end
+    return nil
+end
+
+local function FindBestTeleportPosition()
+    local HighestValue = 0
+    local BestPart = nil
+    local BestText = nil
+    
+    for _, Obj in pairs(workspace:GetDescendants()) do
+        if Obj:IsA("TextLabel") and Obj.Name == "Generation" then
+            local Value = ParseGeneration(Obj.Text)
+            if Value > HighestValue then
+                HighestValue = Value
+                BestPart = FindParentPart(Obj)
+                BestText = Obj.Text
+            end
+        end
+    end
+    
+    if not BestPart then return nil, nil, nil end
+    
+    local PartPos = BestPart.Position
+    local ClosestPos, ShortestDist = nil, math.huge
+    
+    for _, pos in ipairs(TeleportPositions) do
+        local dist = (PartPos - pos).Magnitude
+        if dist < ShortestDist then
+            ShortestDist = dist
+            ClosestPos = pos
+        end
+    end
+    
+    return ClosestPos, BestText, ShortestDist
+end
+
+-- ... (tutta la logica di Go To Best, FastSafeTeleport, etc. rimane qui)
+
+local function EquipFlyingCarpet()
+    local char = Player.Character
+    if not char then return false end
+    if char:FindFirstChild("Flying Carpet") then return true end
+    local Backpack = Player:FindFirstChild("Backpack")
+    if not Backpack then return false end
+    local Carpet = Backpack:FindFirstChild("Flying Carpet")
+    if Carpet and Carpet:IsA("Tool") then
+        local Humanoid = char:FindFirstChild("Humanoid")
+        if Humanoid then
+            Humanoid:EquipTool(Carpet)
+            wait(0.2)
+            return true
+        end
+    end
+    return false
+end
+
+local function UnequipFlyingCarpet()
+    local char = Player.Character
+    if not char then return false end
+    
+    local Carpet = char:FindFirstChild("Flying Carpet")
+    if Carpet and Carpet:IsA("Tool") then
+        local Humanoid = char:FindFirstChild("Humanoid")
+        if Humanoid then
+            Humanoid:UnequipTools()
+            wait(0.2)
+            return true
+        end
+    end
+    return false
+end
+
+local function ActivateCloner()
+    if TeleportEvent then
+        pcall(function() TeleportEvent:FireServer() end)
+        wait(0.2)
+        return true
+    end
+    return false
+end
+
+local function ShowBypassScreen()
+    local BypassGui = Instance.new("ScreenGui")
+    BypassGui.Name = "BypassScreen"
+    BypassGui.IgnoreGuiInset = true
+    BypassGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    BypassGui.Parent = CoreGui
+
+    local Background = Instance.new("Frame")
+    Background.Size = UDim2.new(1, 0, 1, 0)
+    Background.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    Background.BorderSizePixel = 0
+    Background.Parent = BypassGui
+
+    local MessageLabel = Instance.new("TextLabel")
+    MessageLabel.Size = UDim2.new(1, 0, 0, 120)
+    MessageLabel.Position = UDim2.new(0, 0, 0.5, -60)
+    MessageLabel.BackgroundTransparency = 1
+    MessageLabel.Text = "warhub is teleporting..."
+    MessageLabel.TextColor3 = Color3.fromRGB(255, 69, 0)
+    MessageLabel.Font = Enum.Font.GothamBold
+    MessageLabel.TextSize = 32
+    MessageLabel.TextStrokeTransparency = 0
+    MessageLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    MessageLabel.Parent = BypassGui
+
+    local GlowEffect = Instance.new("UIStroke")
+    GlowEffect.Color = Color3.fromRGB(255, 69, 0)
+    GlowEffect.Thickness = 3
+    GlowEffect.Transparency = 0.7
+    GlowEffect.Parent = MessageLabel
+
+    spawn(function()
+        while BypassGui.Parent do
+            MessageLabel.Text = "warhub is teleporting..."
+            wait(0.5)
+            MessageLabel.Text = "warhub is teleporting.."
+            wait(0.5)
+            MessageLabel.Text = "warhub is teleporting."
+            wait(0.5)
+            MessageLabel.Text = "warhub is teleporting"
+            wait(0.5)
+        end
+    end)
+
+    return BypassGui
+end
+
+local function FastSafeTeleport(targetPos)
+    local char = Player.Character
+    if not char then return false end
+    
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChild("Humanoid")
+    
+    if not hrp or not hum then return false end
+    
+    local startPos = hrp.Position
+    local distance = (targetPos - startPos).Magnitude
+    
+    if distance <= 10 then
+        return true
+    end
+    
+    local originalGravity = workspace.Gravity
+    local originalCollisionStates = {}
+    
+    for _, part in pairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            originalCollisionStates[part] = part.CanCollide
+            part.CanCollide = false
+        end
+    end
+    
+    local speed = 350
+    workspace.Gravity = 50
+    
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(40000, 40000, 40000)
+    bv.Velocity = Vector3.new(0, 0, 0)
+    bv.Parent = hrp
+    
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(20000, 20000, 20000)
+    bg.P = 10000
+    bg.D = 800
+    bg.CFrame = hrp.CFrame
+    bg.Parent = hrp
+    
+    local startTime = tick()
+    local maxTime = (distance / speed) + 3
+    
+    local connection = RunService.Heartbeat:Connect(function()
+        if not hrp or not bv or not bg then 
+            return
+        end
+        
+        local currentPos = hrp.Position
+        local remainingDist = (targetPos - currentPos).Magnitude
+        
+        if remainingDist <= 5 or (tick() - startTime) > maxTime then
+            return
+        end
+        
+        local currentDirection = (targetPos - currentPos).Unit
+        local currentSpeed = math.min(speed, remainingDist * 8)
+        
+        bv.Velocity = currentDirection * currentSpeed
+        bg.CFrame = CFrame.new(currentPos, currentPos + currentDirection)
+    end)
+    
+    local success = true
+    while hrp and (hrp.Position - targetPos).Magnitude > 5 do
+        if tick() - startTime > maxTime then
+            success = false
+            break
+        end
+        
+        if not hum or hum.Health <= 0 then
+            success = false
+            break
+        end
+        
+        wait(0.05)
+    end
+    
+    connection:Disconnect()
+    
+    if bv then
+        for i = 1, 8 do
+            bv.Velocity = bv.Velocity * 0.7
+            wait(0.02)
+        end
+        bv.Velocity = Vector3.new(0, 0, 0)
+        bv:Destroy()
+    end
+    
+    if bg then bg:Destroy() end
+    workspace.Gravity = originalGravity
+    
+    wait(0.3)
+    for part, originalState in pairs(originalCollisionStates) do
+        if part and part.Parent then
+            part.CanCollide = originalState
+        end
+    end
+    
+    return success
+end
+
+--[[
+    INIZIO LOGICA FLY TO BASE (INTEGRATA)
+]]
+local FlyToBaseButton -- Dichiarato qui per essere accessibile globalmente
+local flyActive = false
+local flyConn, flyCharRemovingConn, destTouchedConn
+local flyAtt, flyLV
+local destPartRef
+local flyRestoreOldGravity, flyRestoreOldJumpPower
+
+local FLY_SUCCESS_SOUND_ID = 'rbxassetid://144686873'
+local FLY_GRAV, FLY_JUMP, FLY_STOPDIST = 20, 7, 7
+local FLY_XZ_SPEED, FLY_Y_BASE, FLY_Y_MAX = 22, -1.0, -2.2
+local FLY_TIME_STEP = 1.5
+
+local function setFlyButtonActive(state)
+    if FlyToBaseButton then
+        FlyToBaseButton.BackgroundColor3 = state and Color3.fromRGB(50, 200, 50) or Color3.fromRGB(255, 69, 0)
+        FlyToBaseButton.Text = state and 'FLYING...' or 'FLY TO BASE'
+    end
+end
+
+local function findMyDeliveryPart()
+    local plots = workspace:FindFirstChild('Plots')
+    if plots then
+        for _, plot in ipairs(plots:GetChildren()) do
+            local sign = plot:FindFirstChild('PlotSign')
+            if sign and sign:FindFirstChild('YourBase') and sign.YourBase.Enabled then
+                local delivery = plot:FindFirstChild('DeliveryHitbox')
+                if delivery and delivery:IsA('BasePart') then
+                    return delivery
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function flyGetDescent(dist)
+    local maxdist = 200
+    dist = math.clamp(dist, 0, maxdist)
+    local t = 1 - (dist / maxdist)
+    return FLY_Y_BASE + (FLY_Y_MAX - FLY_Y_BASE) * t
+end
+
+local function restorePhysics()
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass('Humanoid')
+    workspace.Gravity = flyRestoreOldGravity or 196.2
+    if hum and flyRestoreOldJumpPower then
+        hum.JumpPower = flyRestoreOldJumpPower
+    end
+end
+
+local function cleanupFly()
+    if flyConn then flyConn:Disconnect(); flyConn = nil end
+    if flyCharRemovingConn then flyCharRemovingConn:Disconnect(); flyCharRemovingConn = nil end
+    if destTouchedConn then destTouchedConn:Disconnect(); destTouchedConn = nil end
+
+    if flyLV then pcall(function() flyLV:Destroy() end); flyLV = nil end
+    if flyAtt then pcall(function() flyAtt:Destroy() end); flyAtt = nil end
+    destPartRef = nil
+    
+    restorePhysics()
+    setFlyButtonActive(false)
+end
+
+local StatusLabel -- Sarà definito nella GUI
+local function finishFly(success)
+    flyActive = false
+    cleanupFly()
+    if success then
+        playSoundOptimized(FLY_SUCCESS_SOUND_ID, 1)
+        if StatusLabel then StatusLabel.Text = "Fly to Base Successful!" end
+    else
+        if StatusLabel then StatusLabel.Text = "Fly to Base cancelled." end
+    end
+end
+
+local function startFlyToBase()
+    if flyActive then
+        finishFly(false)
+        return
+    end
+
+    local destPart = findMyDeliveryPart()
+    if not destPart then
+        if StatusLabel then StatusLabel.Text = "Your base delivery part not found." end
+        return
+    end
+
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass('Humanoid')
+    local hrp = char and char:FindFirstChild('HumanoidRootPart')
+    if not (hum and hrp) then return end
+
+    flyRestoreOldGravity = workspace.Gravity
+    flyRestoreOldJumpPower = hum.JumpPower
+
+    workspace.Gravity = FLY_GRAV
+    hum.UseJumpPower = true
+    hum.JumpPower = FLY_JUMP
+
+    flyActive = true
+    setFlyButtonActive(true)
+
+    flyAtt = Instance.new('Attachment', hrp)
+    flyAtt.Name = 'FlyToBaseAttachment'
+    
+    flyLV = Instance.new('LinearVelocity', hrp)
+    flyLV.Attachment0 = flyAtt
+    flyLV.RelativeTo = Enum.ActuatorRelativeTo.World
+    flyLV.MaxForce = math.huge
+
+    destPartRef = destPart
+    local reached = false
+    local lastYUpdate = tick()
+    
+    local pos = hrp.Position
+    local destPos = destPart.Position
+    local dirXZ = (Vector3.new(destPos.X - pos.X, 0, destPos.Z - pos.Z)).Unit
+    flyLV.VectorVelocity = Vector3.new(dirXZ.X * FLY_XZ_SPEED, flyGetDescent((destPos - pos).Magnitude), dirXZ.Z * FLY_XZ_SPEED)
+
+    destTouchedConn = destPart.Touched:Connect(function(hit)
+        if flyActive and Player.Character and hit:IsDescendantOf(Player.Character) then
+            reached = true
+            finishFly(true)
+        end
+    end)
+
+    flyConn = RunService.Heartbeat:Connect(function()
+        if not flyActive then cleanupFly() return end
+        if not (hrp and hrp.Parent and hum and hum.Parent) then finishFly(false) return end
+
+        local pos = hrp.Position
+        local destPos = destPart.Position
+        local distXZ = (Vector3.new(destPos.X, pos.Y, destPos.Z) - pos).Magnitude
+
+        if distXZ < FLY_STOPDIST and not reached then
+            reached = true
+            finishFly(true)
+            return
+        end
+
+        if tick() - lastYUpdate >= FLY_TIME_STEP then
+            local yVel = flyGetDescent(distXZ)
+            local currentDirXZ = (Vector3.new(destPos.X - pos.X, 0, destPos.Z - pos.Z)).Unit
+            flyLV.VectorVelocity = Vector3.new(currentDirXZ.X * FLY_XZ_SPEED, yVel, currentDirXZ.Z * FLY_XZ_SPEED)
+            lastYUpdate = tick()
+        end
+    end)
+
+    flyCharRemovingConn = Player.CharacterRemoving:Connect(function()
+        if flyActive then finishFly(false) else cleanupFly() end
+    end)
+end
+--[[
+    FINE LOGICA FLY TO BASE
+]]
+
+
+--[[
+    CREAZIONE GUI
+]]
+local minimizeState = false
+if isfile and readfile then
+    pcall(function()
+        if isfile("warhub_Minimized.txt") then
+            minimizeState = readfile("warhub_Minimized.txt") == "true"
+        end
+    end)
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "warhubHubDesyncV2"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = Player:WaitForChild("PlayerGui")
+
+local MainFrame = Instance.new("Frame")
+-- Altezza aumentata per il nuovo pulsante
+MainFrame.Size = minimizeState and UDim2.new(0, 240, 0, 35) or UDim2.new(0, 240, 0, 230) 
+MainFrame.Position = UDim2.new(1, -260, 0, 80)
+MainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner", MainFrame)
+UICorner.CornerRadius = UDim.new(0, 12)
+
+local UIStroke = Instance.new("UIStroke", MainFrame)
+UIStroke.Thickness = 2
+UIStroke.Color = Color3.fromRGB(255, 69, 0)
+
+local Title = Instance.new("TextLabel")
+Title.Parent = MainFrame
+Title.Text = "warhub Desync V2"
+Title.Size = UDim2.new(1, -30, 0, 35)
+Title.BackgroundTransparency = 1
+Title.TextColor3 = Color3.fromRGB(255, 69, 0)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Position = UDim2.new(0, 10, 0, 0)
+
+local Minimize = Instance.new("TextButton")
+Minimize.Parent = MainFrame
+Minimize.Size = UDim2.new(0, 25, 0, 25)
+Minimize.Position = UDim2.new(1, -30, 0, 5)
+Minimize.BackgroundColor3 = Color3.fromRGB(255, 69, 0)
+Minimize.Text = minimizeState and "+" or "-"
+Minimize.TextColor3 = Color3.fromRGB(0, 0, 0)
+Minimize.Font = Enum.Font.GothamBold
+Minimize.TextSize = 20
+Minimize.AutoButtonColor = false
+
+local MinCorner = Instance.new("UICorner", Minimize)
+MinCorner.CornerRadius = UDim.new(1, 0)
+
+local Button = Instance.new("TextButton")
+Button.Parent = MainFrame
+Button.Size = UDim2.new(0.8, 0, 0, 45)
+Button.Position = UDim2.new(0.1, 0, 0, 45)
+Button.BackgroundColor3 = Color3.fromRGB(255, 69, 0)
+Button.Text = "Enable Desync"
+Button.TextColor3 = Color3.fromRGB(0, 0, 0)
+Button.Font = Enum.Font.GothamBold
+Button.TextSize = 16
+Button.Visible = not minimizeState
+
+local ButtonCorner = Instance.new("UICorner", Button)
+ButtonCorner.CornerRadius = UDim.new(0, 8)
+
+local GoToBestButton = Instance.new("TextButton")
+GoToBestButton.Parent = MainFrame
+GoToBestButton.Size = UDim2.new(0.8, 0, 0, 45)
+GoToBestButton.Position = UDim2.new(0.1, 0, 0, 100)
+GoToBestButton.BackgroundColor3 = Color3.fromRGB(255, 69, 0)
+GoToBestButton.Text = "GO TO BEST"
+GoToBestButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+GoToBestButton.Font = Enum.Font.GothamBold
+GoToBestButton.TextSize = 16
+GoToBestButton.Visible = not minimizeState
+
+local GoToBestCorner = Instance.new("UICorner", GoToBestButton)
+GoToBestCorner.CornerRadius = UDim.new(0, 8)
+
+-- NUOVO PULSANTE FLY TO BASE
+FlyToBaseButton = Instance.new("TextButton")
+FlyToBaseButton.Parent = MainFrame
+FlyToBaseButton.Size = UDim2.new(0.8, 0, 0, 45)
+FlyToBaseButton.Position = UDim2.new(0.1, 0, 0, 155)
+FlyToBaseButton.BackgroundColor3 = Color3.fromRGB(255, 69, 0)
+FlyToBaseButton.Text = "FLY TO BASE"
+FlyToBaseButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+FlyToBaseButton.Font = Enum.Font.GothamBold
+FlyToBaseButton.TextSize = 16
+FlyToBaseButton.Visible = not minimizeState
+
+local FlyToBaseCorner = Instance.new("UICorner", FlyToBaseButton)
+FlyToBaseCorner.CornerRadius = UDim.new(0, 8)
+
+StatusLabel = Instance.new("TextLabel")
+StatusLabel.Parent = MainFrame
+StatusLabel.Size = UDim2.new(1, -10, 0, 20)
+-- Posizione spostata in basso
+StatusLabel.Position = UDim2.new(0, 5, 0, 205)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = ""
+StatusLabel.TextColor3 = Color3.fromRGB(255, 69, 0)
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.TextSize = 10
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Center
+StatusLabel.Visible = not minimizeState
+
+--[[
+    LOGICA GUI (EVENTI)
+]]
+
+Button.MouseEnter:Connect(function()
+    TweenService:Create(Button, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(255, 100, 30)}):Play()
+end)
+Button.MouseLeave:Connect(function()
+    TweenService:Create(Button, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(255, 69, 0)}):Play()
+end)
+
+GoToBestButton.MouseEnter:Connect(function()
+    if GoToBestButton.Text ~= "MOVING..." then
+        TweenService:Create(GoToBestButton, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(255, 100, 30)}):Play()
+    end
+end)
+GoToBestButton.MouseLeave:Connect(function()
+    if GoToBestButton.Text ~= "MOVING..." then
+        TweenService:Create(GoToBestButton, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(255, 69, 0)}):Play()
+    end
+end)
+
+FlyToBaseButton.MouseEnter:Connect(function()
+    if FlyToBaseButton.Text ~= "FLYING..." then
+        TweenService:Create(FlyToBaseButton, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(255, 100, 30)}):Play()
+    end
+end)
+FlyToBaseButton.MouseLeave:Connect(function()
+    if FlyToBaseButton.Text ~= "FLYING..." then
+        TweenService:Create(FlyToBaseButton, TweenInfo.new(0.2), {BackgroundColor3 = Color3.fromRGB(255, 69, 0)}):Play()
+    end
+end)
+
+local Minimized = minimizeState
+Minimize.MouseButton1Click:Connect(function()
+    Minimized = not Minimized
+    if Minimized then
+        TweenService:Create(MainFrame, TweenInfo.new(0.3), {Size = UDim2.new(0, 240, 0, 35)}):Play()
+        Button.Visible = false
+        GoToBestButton.Visible = false
+        FlyToBaseButton.Visible = false -- Aggiunto
+        StatusLabel.Visible = false
+        Minimize.Text = "+"
+    else
+        TweenService:Create(MainFrame, TweenInfo.new(0.3), {Size = UDim2.new(0, 240, 0, 230)}):Play()
+        task.wait(0.1)
+        Button.Visible = true
+        GoToBestButton.Visible = true
+        FlyToBaseButton.Visible = true -- Aggiunto
+        StatusLabel.Visible = true
+        Minimize.Text = "-"
+    end
+    if writefile then
+        pcall(function()
+            writefile("War hub premium_Minimized.txt", tostring(Minimized))
+        end)
+    end
+end)
+
+Button.MouseButton1Click:Connect(function()
+    triggerDesync()
+    copyToClipboard("https://discord.gg/62U5pzVx2Z")
+end)
+
+FlyToBaseButton.MouseButton1Click:Connect(startFlyToBase) -- Connessione al nuovo pulsante
+
+local isTeleporting = false
+GoToBestButton.MouseButton1Click:Connect(function()
+    if isTeleporting then 
+        StatusLabel.Text = "Already moving!"
+        return 
+    end
+    
+    isTeleporting = true
+    GoToBestButton.Text = "MOVING..."
+    GoToBestButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+    StatusLabel.Text = "Finding best position..."
+    
+    local teleportPos, text, distance = FindBestTeleportPosition()
+    
+    if not teleportPos then 
+        StatusLabel.Text = "No target found!"
+        wait(1)
+        StatusLabel.Text = ""
+        isTeleporting = false
+        GoToBestButton.Text = "GO TO BEST"
+        GoToBestButton.BackgroundColor3 = Color3.fromRGB(255, 69, 0)
+        return 
+    end
+
+    StatusLabel.Text = "Target: " .. (text or "N/A")
+    wait(0.1)
+    
+    local BypassGui = ShowBypassScreen()
+    
+    StatusLabel.Text = "Equipping carpet..."
+    EquipFlyingCarpet()
+    wait(0.3)
+    
+    StatusLabel.Text = "Moving to teleport..."
+    local targetPosition = teleportPos + Vector3.new(0, 3, 0)
+    local success = FastSafeTeleport(targetPosition)
+    
+    if success then
+        wait(0.2)
+        
+        StatusLabel.Text = "Unequipping carpet..."
+        UnequipFlyingCarpet()
+        wait(0.2)
+        
+        StatusLabel.Text = "Activating cloner..."
+        ActivateCloner()
+        wait(0.2)
+        
+        StatusLabel.Text = "Success!"
+    else
+        StatusLabel.Text = "Movement failed!"
+    end
+    
+    if BypassGui then
+        BypassGui:Destroy()
+    end
+    
+    wait(2)
+    StatusLabel.Text = ""
+    isTeleporting = false
+    GoToBestButton.Text = "GO TO BEST"
+    GoToBestButton.BackgroundColor3 = Color3.fromRGB(255, 69, 0)
+end)
